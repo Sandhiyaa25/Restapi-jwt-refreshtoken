@@ -1,0 +1,12 @@
+# Environment files
+.env
+
+# Vendor (if using composer)
+vendor/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,10 +1,5 @@
 <?php
 
-/**
- * Authentication Controller
- * Handles user registration and login
- */
-
 class AuthController {
     private $userModel;
 
@@ -12,10 +7,6 @@ class AuthController {
         $this->userModel = new User();
     }
 
-    /**
-     * Register a new user
-     * POST /api/register
-     */
     public function register($request) {
         $data = $request['body'];
 
@@ -62,10 +53,6 @@ class AuthController {
         Response::success($user, 'User registered successfully', 201);
     }
 
-    /**
-     * Login user
-     * POST /api/login
-     */
     public function login($request) {
         $data = $request['body'];
 
@@ -96,32 +83,121 @@ class AuthController {
             Response::error('Invalid credentials', 401);
         }
 
-        // Generate JWT token
-        $payload = [
-            'user_id' => $user['id'],
-            'email' => $user['email'],
-            'name' => $user['name']
-        ];
+   
+        // $payload = [
+        //     'user_id' => $user['id'],
+        //     'email' => $user['email'],
+        //     'name' => $user['name']
+        // ];
 
-        $token = JWT::generate($payload);
-        $expiry = Config::get('JWT_EXPIRY', 3600);
+        // $token = JWT::generate($payload);
+        // $expiry = Config::get('JWT_EXPIRY', 3600);
 
-        Response::success([
-            'token' => $token,
-            'token_type' => 'Bearer',
-            'expires_in' => $expiry,
-            'user' => [
-                'id' => $user['id'],
-                'name' => $user['name'],
-                'email' => $user['email']
-            ]
-        ], 'Login successful');
+        // Response::success([
+        //     'token' => $token,
+        //     'token_type' => 'Bearer',
+        //     'expires_in' => $expiry,
+        //     'user' => [
+        //         'id' => $user['id'],
+        //         'name' => $user['name'],
+        //         'email' => $user['email']
+        //     ]
+        // ], 'Login successful');
+        // 🔥 Invalidate old tokens (important)
+$this->userModel->incrementTokenVersion($user['id']);
+$tokenVersion = $this->userModel->getTokenVersion($user['id']);
+
+// 🔥 Create Access Token Payload
+$payload = [
+    'user_id' => $user['id'],
+    'email' => $user['email'],
+    'name' => $user['name'],
+    'token_version' => $tokenVersion
+];
+
+$accessToken = JWT::generate($payload);
+$expiry = Config::get('JWT_EXPIRY', 900); // 15 minutes recommended
+
+// 🔥 Generate Refresh Token
+$refreshToken = bin2hex(random_bytes(64));
+$hashedRefreshToken = hash('sha256', $refreshToken);
+
+// 🔥 Delete old refresh tokens (optional but recommended)
+$this->userModel->deleteRefreshTokens($user['id']);
+
+// 🔥 Store new refresh token
+$this->userModel->storeRefreshToken($user['id'], $hashedRefreshToken);
+
+// 🔥 Set HTTP Only Cookie
+setcookie(
+    "refresh_token",
+    $refreshToken,
+    time() + (7 * 24 * 60 * 60), // 7 days
+    "/",
+    "",
+    false,
+    true // HTTP Only
+);
+
+// 🔥 Response
+Response::success([
+    'token' => $accessToken,
+    'token_type' => 'Bearer',
+    'expires_in' => $expiry,
+    'user' => [
+        'id' => $user['id'],
+        'name' => $user['name'],
+        'email' => $user['email']
+    ]
+], 'Login successful');
+
     }
 
-    /**
-     * Get current user profile
-     * GET /api/me
-     */
+    public function refresh($request) {
+
+    if (!isset($_COOKIE['refresh_token'])) {
+        Response::unauthorized('Refresh token missing');
+    }
+
+    $refreshToken = $_COOKIE['refresh_token'];
+    $hashedToken = hash('sha256', $refreshToken);
+
+    $tokenData = $this->userModel->findRefreshToken($hashedToken);
+
+    if (!$tokenData) {
+        Response::unauthorized('Invalid refresh token');
+    }
+
+    // Check expiration
+    if (strtotime($tokenData['expires_at']) < time()) {
+        Response::unauthorized('Refresh token expired');
+    }
+
+    $user = $this->userModel->findById($tokenData['user_id']);
+
+    if (!$user) {
+        Response::unauthorized('User not found');
+    }
+
+    $tokenVersion = $this->userModel->getTokenVersion($user['id']);
+
+    $payload = [
+        'user_id' => $user['id'],
+        'email' => $user['email'],
+        'name' => $user['name'],
+        'token_version' => $tokenVersion
+    ];
+
+    $newAccessToken = JWT::generate($payload);
+
+    Response::success([
+        'token' => $newAccessToken,
+        'token_type' => 'Bearer',
+        'expires_in' => Config::get('JWT_EXPIRY')
+    ], 'Token refreshed');
+}
+
+
     public function me($request) {
         $userId = $request['user']['user_id'];
         

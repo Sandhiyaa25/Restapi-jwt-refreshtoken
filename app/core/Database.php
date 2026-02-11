@@ -1,17 +1,7 @@
 <?php
-
-/**
- * Database Connection Class
- * Handles PDO connection using environment variables
- */
-
 class Database {
     private static $connection = null;
 
-    /**
-     * Get database connection
-     * @return PDO
-     */
     public static function connect() {
         if (self::$connection === null) {
             try {
@@ -38,9 +28,6 @@ class Database {
         return self::$connection;
     }
 
-    /**
-     * Close database connection
-     */
     public static function disconnect() {
         self::$connection = null;
     }
